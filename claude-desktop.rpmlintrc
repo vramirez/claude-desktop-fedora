@@ -1,0 +1,23 @@
+# Findings that are expected for a prebuilt Electron app repackaged as-is.
+# Lint the built RPM, not the spec (it needs build.sh's defines to parse):
+#   rpmlint -r claude-desktop.rpmlintrc dist/*.rpm
+
+# Chromium's sandbox helper is setuid root in the official .deb too.
+addFilter("setuid-binary .*/chrome-sandbox")
+addFilter("non-standard-executable-perm .*/chrome-sandbox 4755")
+addFilter("missing-call-to-setgroups-before-setuid")
+
+# AutoReqProv is off (bundled Chromium libs), so library packages are named by hand.
+addFilter("explicit-lib-dependency")
+
+# Anthropic's binaries are shipped unchanged; we cannot rebuild them.
+addFilter("position-independent-executable-suggested")
+addFilter("binary-or-shlib-calls-gethostbyname")
+addFilter("statically-linked-binary")
+addFilter("unstripped-binary-or-object")
+addFilter("files-duplicate")
+addFilter("no-manual-page-for-binary")
+addFilter("invalid-license LicenseRef-Proprietary")
+
+# The version comes from the .deb, so the spec keeps no changelog.
+addFilter("no-changelogname-tag")
