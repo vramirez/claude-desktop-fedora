@@ -52,10 +52,16 @@ Up to date.
 ```
 
 It exits with `100` if an update is available (like `dnf check-update`),
-and `0` if not. So you can use it in a script:
+`0` if not, and `1` on an error such as a bad signature. In a script, update
+only on `100` and pass errors on:
 
 ```bash
-./build.sh --check || [ $? -ne 100 ] || ./build.sh --download --install
+rc=0; ./build.sh --check || rc=$?
+case $rc in
+    100) ./build.sh --download --install ;;
+    0) ;;
+    *) exit "$rc" ;;
+esac
 ```
 
 To update, run `./build.sh --download --install` again.

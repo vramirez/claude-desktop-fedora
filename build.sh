@@ -167,7 +167,7 @@ build_rpm() {
 }
 
 main() {
-    local install=false download=false check=false dest=/tmp deb=""
+    local install=false download=false check=false dest="" deb=""
     while [ $# -gt 0 ]; do
         case "$1" in
             --install) install=true ;;
@@ -180,6 +180,7 @@ main() {
         esac
         shift
     done
+    [ -z "$dest" ] || $download || die "--dest only works with --download"
     if $check; then
         $install || $download || [ -n "$deb" ] && die "--check cannot be combined with other options"
         WORK="$(mktemp -d)"
@@ -194,7 +195,7 @@ main() {
     need_tools
     WORK="$(mktemp -d)"
     trap 'rm -rf "$WORK"' EXIT
-    if $download; then deb="$(download_latest "$dest" "$WORK")" || exit 1; fi
+    if $download; then deb="$(download_latest "${dest:-/tmp}" "$WORK")" || exit 1; fi
 
     deb="$(fetch_deb "$deb" "$WORK")"
     echo "Source: $deb"
