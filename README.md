@@ -5,9 +5,10 @@ Build a Fedora RPM of Claude Desktop from Anthropic's official Linux `.deb`.
 Anthropic ships Claude Desktop for Linux as a `.deb` for Debian and Ubuntu.
 This repo turns that same `.deb` into an RPM you can install with `dnf`.
 
-> This is not an Anthropic project. It contains **no Anthropic files**: only
-> scripts. The official `.deb` is downloaded from Anthropic, and the RPM is
-> built on your own machine.
+> This is not an Anthropic project. It contains **no Anthropic software**:
+> only scripts, plus Anthropic's public signing key to verify downloads. The
+> official `.deb` is downloaded from Anthropic, and the RPM is built on your
+> own machine.
 
 ## Quick start
 
@@ -20,7 +21,7 @@ cd claude-desktop-fedora
 ```
 
 - `--download` gets the newest `.deb` from Anthropic's apt repo
-  (`downloads.claude.ai`) and checks its SHA256 against the repo index.
+  (`downloads.claude.ai`). See [How downloads are verified](#how-downloads-are-verified).
 - The `.deb` is saved to `/tmp`. Use `--dest DIR` to save it somewhere else.
   If the same file is already there, it is not downloaded again.
 - Leave out `--install` to only build. The RPM is written to `dist/`.
@@ -70,6 +71,32 @@ sudo dnf remove claude-desktop
 The package also accepts `xdg-desktop-portal-xapp`, the portal used by
 Fedora Cinnamon, as well as the GTK, GNOME and KDE portals the `.deb` lists.
 
+## How downloads are verified
+
+`--download` checks the same chain of trust that `apt` checks on Debian:
+
+1. The repo's `Release` file must have a good GPG signature from
+   Anthropic's signing key, and it must not be past its `Valid-Until` date.
+2. The `Packages` list must match the SHA256 listed in `Release`.
+3. The `.deb` must match the SHA256 listed in `Packages`.
+
+If any step fails, the build stops. A `.deb` that fails its check is deleted.
+
+The public key is in [`keys/claude-desktop-archive.asc`](keys/claude-desktop-archive.asc).
+It was copied from the official `.deb`, which embeds it for its own apt
+setup. `build.sh` refuses to use it unless the fingerprint is:
+
+```
+31DD DE24 DDFA B679 F42D  7BD2 BAA9 29FF 1A7E CACE
+Anthropic Claude Code Release Signing <security@anthropic.com>
+```
+
+To test these checks (needs network):
+
+```bash
+tests/test-download.sh
+```
+
 ## Check a build
 
 ```bash
@@ -87,6 +114,7 @@ The script checks that:
 
 - Fedora on x86_64 (the `.deb` is amd64 only)
 - `rpm-build` and `binutils` (`build.sh` installs them if missing)
+- `gpg` and `gpgv` for `--download` (part of every Fedora install)
 - About 2 GB of free space in `/tmp` while building
 
 ## License
