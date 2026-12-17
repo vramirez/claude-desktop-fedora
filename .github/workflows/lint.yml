@@ -5,4 +5,4 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: shellcheck build.sh tests/check-rpm.sh
+      - run: shellcheck -x build.sh tests/*.sh
