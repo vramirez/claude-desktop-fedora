@@ -3,11 +3,14 @@
 #
 # Usage: ./build.sh [--install] <path-or-URL-to-claude-desktop_amd64.deb>
 #        ./build.sh [--install] --download [--dest DIR]
+#        ./build.sh --check
 #
 # --download fetches the latest .deb from Anthropic's apt repo into DIR
 # (default /tmp). The repo index is GPG-verified and the .deb's SHA256 is
 # checked against it. The RPM is written to ./dist/.
 # With --install it is then installed with `sudo dnf install`.
+# --check only compares the installed version with the latest one. It exits
+# 100 if an update is available (like `dnf check-update`), else 0.
 set -euo pipefail
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -21,7 +24,7 @@ KEY_FPR="31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE"
 die() { echo "build.sh: $*" >&2; exit 1; }
 
 usage() {
-    sed -n '2,10s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"
+    sed -n '2,13s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"
     exit "${1:-0}"
 }
 
@@ -84,6 +87,33 @@ latest_deb_entry() {
         sort -V -k1,1 | tail -n1
 }
 
+# RPM versions cannot contain '-'. Reads a .deb version on stdin.
+rpm_version() { tr '-' '_'; }
+
+# $1: work dir. Prints installed and latest versions. Returns 100 if an
+# update is available, else 0.
+check_update() {
+    local packages latest installed newest
+    packages="$(fetch_index "$1")" || exit 1
+    read -r latest _ < <(latest_deb_entry "$packages")
+    [ -n "$latest" ] || die "no claude-desktop package in the apt repo index"
+    latest="$(rpm_version <<<"$latest")"
+    echo "Latest:    $latest (GPG-verified index)"
+    if ! installed="$(rpm -q --qf '%{VERSION}' claude-desktop 2>/dev/null)"; then
+        echo "Installed: none"
+        echo "Not installed. Run: ./build.sh --download --install"
+        return 100
+    fi
+    echo "Installed: $installed"
+    newest="$(printf '%s\n' "$installed" "$latest" | sort -V | tail -n1)"
+    if [ "$installed" = "$latest" ] || [ "$newest" = "$installed" ]; then
+        echo "Up to date."
+        return 0
+    fi
+    echo "Update available. Run: ./build.sh --download --install"
+    return 100
+}
+
 # $1: destination dir, $2: work dir. Downloads the latest .deb to $1, skipping
 # it if a verified copy is already there. Prints the path of a private copy in
 # $2, verified after copying, since $1 may be shared (like /tmp).
@@ -137,11 +167,12 @@ build_rpm() {
 }
 
 main() {
-    local install=false download=false dest=/tmp deb=""
+    local install=false download=false check=false dest="" deb=""
     while [ $# -gt 0 ]; do
         case "$1" in
             --install) install=true ;;
             --download) download=true ;;
+            --check) check=true ;;
             --dest) [ $# -ge 2 ] || usage 1; dest="$2"; shift ;;
             -h|--help) usage ;;
             -*) usage 1 ;;
@@ -149,13 +180,22 @@ main() {
         esac
         shift
     done
+    [ -z "$dest" ] || $download || die "--dest only works with --download"
+    if $check; then
+        $install || $download || [ -n "$deb" ] && die "--check cannot be combined with other options"
+        WORK="$(mktemp -d)"
+        trap 'rm -rf "$WORK"' EXIT
+        local rc=0
+        check_update "$WORK" || rc=$?
+        exit "$rc"
+    fi
     $download && [ -n "$deb" ] && die "give a .deb path or --download, not both"
     $download || [ -n "$deb" ] || usage 1
 
     need_tools
     WORK="$(mktemp -d)"
     trap 'rm -rf "$WORK"' EXIT
-    if $download; then deb="$(download_latest "$dest" "$WORK")" || exit 1; fi
+    if $download; then deb="$(download_latest "${dest:-/tmp}" "$WORK")" || exit 1; fi
 
     deb="$(fetch_deb "$deb" "$WORK")"
     echo "Source: $deb"
@@ -163,8 +203,7 @@ main() {
     extract_deb "$deb" "$WORK"
     check_control "$WORK"
 
-    # RPM versions cannot contain '-'.
-    local version; version="$(control_field "$WORK/control/control" Version | tr '-' '_')"
+    local version; version="$(control_field "$WORK/control/control" Version | rpm_version)"
     local rpm; rpm="$(build_rpm "$WORK" "$version")"
     [ -n "$rpm" ] || die "rpmbuild produced no package"
     mkdir -p "$DIST_DIR"

@@ -39,7 +39,32 @@ If you downloaded the `.deb` yourself from
 
 ## Update
 
-Run `./build.sh --download --install` again.
+To see if a newer version is out, without downloading or building:
+
+```bash
+./build.sh --check
+```
+
+```
+Latest:    19.28495.1 (GPG-verified index)
+Installed: 19.28495.1
+Up to date.
+```
+
+It exits with `100` if an update is available (like `dnf check-update`),
+`0` if not, and `1` on an error such as a bad signature. In a script, update
+only on `100` and pass errors on:
+
+```bash
+rc=0; ./build.sh --check || rc=$?
+case $rc in
+    100) ./build.sh --download --install ;;
+    0) ;;
+    *) exit "$rc" ;;
+esac
+```
+
+To update, run `./build.sh --download --install` again.
 `dnf` sees a higher version and upgrades in place.
 
 ## Uninstall
@@ -94,7 +119,7 @@ this fingerprint, even if other keys are added to the file:
 Anthropic Claude Code Release Signing <security@anthropic.com>
 ```
 
-To test these checks (needs network):
+To test these checks and `--check` (needs network):
 
 ```bash
 tests/test-download.sh

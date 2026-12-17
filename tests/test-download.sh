@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
-# Tests for build.sh --download: GPG check of the apt index, and SHA256 checks
-# of Packages and the .deb. Needs network access to downloads.claude.ai.
+# Tests for build.sh --download and --check: GPG check of the apt index,
+# SHA256 checks of Packages and the .deb, and the update check.
+# Needs network access to downloads.claude.ai.
 #
 # Usage: tests/test-download.sh [DEST]
 #
 # DEST is where the .deb is kept between runs (default /tmp), so only the
 # first run downloads it (~145 MB). Tampering is simulated with a curl wrapper
 # that changes bytes in one downloaded file, so nothing here needs a forged signature.
+# The installed version is faked with an rpm wrapper.
 set -uo pipefail
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -38,12 +40,11 @@ curl() {
     fi
 }
 
-# $1: name, $2: expected exit (0 or 1), $3: expected text in output, rest: command.
+# $1: name, $2: expected exit code, $3: expected text in output, rest: command.
 expect() {
     local name="$1" want_rc="$2" want_text="$3" out rc
     shift 3
     out="$( (set -e; "$@") 2>&1)"; rc=$?
-    [ "$rc" -ne 0 ] && rc=1
     if [ "$rc" = "$want_rc" ] && grep -q -- "$want_text" <<<"$out"; then
         echo "ok   $name"
     else
@@ -92,6 +93,13 @@ expired_index() {
     download_latest "$DEST" "$(work)"
 }
 
+# $1: installed version to fake, or "none".
+check_with() {
+    # shellcheck disable=SC2329  # called by check_update
+    rpm() { [ "$FAKE_VERSION" = none ] && return 1; printf '%s' "$FAKE_VERSION"; }
+    FAKE_VERSION="$1" check_update "$(work)"
+}
+
 expect "good index and .deb are accepted"   0 "GPG-verified"       download_with ""
 expect "tampered Release is rejected"       1 "bad GPG signature"  download_with Release
 expect "tampered signature is rejected"     1 "bad GPG signature"  download_with Release.gpg
@@ -100,6 +108,9 @@ expect "a different key file is rejected"   1 "bad GPG signature"  wrong_key
 expect "an extra key in the key file fails" 1 "not signed by"      extra_key
 expect "a bad .deb download is deleted"     1 "SHA256 mismatch"    bad_deb
 expect "an expired index is rejected"       1 "expired"            expired_index
+expect "--check: old version needs update"  100 "Update available"  check_with 1.0.0
+expect "--check: not installed"             100 "Not installed"     check_with none
+expect "--check: newer than repo is fine"   0   "Up to date"        check_with 999.0.0
 
 if [ "$FAILS" -ne 0 ]; then echo "$FAILS failed."; exit 1; fi
-echo "All download tests passed."
+echo "All download and check tests passed."
