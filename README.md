@@ -6,28 +6,39 @@ Anthropic ships Claude Desktop for Linux as a `.deb` for Debian and Ubuntu.
 This repo turns that same `.deb` into an RPM you can install with `dnf`.
 
 > This is not an Anthropic project. It contains **no Anthropic files**: only
-> scripts. You download the official `.deb` yourself, and the RPM is built on
-> your own machine.
+> scripts. The official `.deb` is downloaded from Anthropic, and the RPM is
+> built on your own machine.
 
 ## Quick start
 
-1. Download the Linux `.deb` (`claude-desktop_amd64.deb`) from
-   [claude.ai/download](https://claude.ai/download).
-2. Build and install:
+One command downloads the latest `.deb`, builds the RPM and installs it:
 
-   ```bash
-   git clone https://github.com/vramirez/claude-desktop-fedora.git
-   cd claude-desktop-fedora
-   ./build.sh --install ~/Downloads/claude-desktop_amd64.deb
-   ```
+```bash
+git clone https://github.com/vramirez/claude-desktop-fedora.git
+cd claude-desktop-fedora
+./build.sh --download --install
+```
 
-Leave out `--install` to only build. The RPM is written to `dist/`.
+- `--download` gets the newest `.deb` from Anthropic's apt repo
+  (`downloads.claude.ai`) and checks its SHA256 against the repo index.
+- The `.deb` is saved to `/tmp`. Use `--dest DIR` to save it somewhere else.
+  If the same file is already there, it is not downloaded again.
+- Leave out `--install` to only build. The RPM is written to `dist/`.
+
+### Use a `.deb` you already have
+
+If you downloaded the `.deb` yourself from
+[claude.ai/download](https://claude.ai/download), pass its path instead:
+
+```bash
+./build.sh --install ~/Downloads/claude-desktop_amd64.deb
+```
 
 `build.sh` also accepts a URL to the `.deb` instead of a file path.
 
 ## Update
 
-Download the newer `.deb` and run the same command again.
+Run `./build.sh --download --install` again.
 `dnf` sees a higher version and upgrades in place.
 
 ## Uninstall
