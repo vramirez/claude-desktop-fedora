@@ -19,13 +19,22 @@ set +e  # build.sh turns on -e; each test checks its own exit code.
 
 # Corrupts the downloaded file named in $TAMPER, if any, by shifting every
 # letter on line 3. Changing bytes inside the file (not appending) matters:
-# gpgv ignores junk after an armored signature.
+# gpgv ignores junk after an armored signature. TAMPER=deb writes junk in
+# place of the .deb without downloading it. With $RESIGN_HOME set, Release.gpg
+# is replaced by a signature from the key in that gpg home.
 curl() {
-    command curl "$@" || return
     local out="" prev=""
     for a in "$@"; do [ "$prev" = -o ] && out="$a"; prev="$a"; done
+    if [ "${TAMPER:-}" = deb ] && [[ "$out" == *.deb ]]; then
+        echo junk > "$out"; return
+    fi
+    command curl "$@" || return
     if [ -n "${TAMPER:-}" ] && [ "$(basename "$out")" = "$TAMPER" ]; then
         sed -i '3y/abcdefghijklmnopqrstuvwxyz/bcdefghijklmnopqrstuvwxyza/' "$out"
+    fi
+    if [ -n "${RESIGN_HOME:-}" ] && [ "$(basename "$out")" = Release.gpg ]; then
+        gpg --homedir "$RESIGN_HOME" --batch --yes --armor --detach-sign \
+            -o "$out" "$(dirname "$out")/Release"
     fi
 }
 
@@ -51,12 +60,30 @@ download_with() {  # $1: TAMPER value ("" for none)
     TAMPER="$1" download_latest "$DEST" "$(work)"
 }
 
-wrong_key() {
-    local tmp; tmp="$(work)"
-    gpg --homedir "$tmp" --batch --passphrase '' --quick-gen-key test@example.invalid \
+# Prints a gpg home holding a new throwaway signing key.
+new_key_home() {
+    local home; home="$(work)"
+    gpg --homedir "$home" --batch --passphrase '' --quick-gen-key test@example.invalid \
         rsa2048 sign never 2>/dev/null
-    gpg --homedir "$tmp" --armor --export > "$tmp/other.asc"
-    KEY_FILE="$tmp/other.asc" download_latest "$DEST" "$(work)"
+    echo "$home"
+}
+
+wrong_key() {
+    local home; home="$(new_key_home)"
+    gpg --homedir "$home" --armor --export > "$home/other.asc"
+    KEY_FILE="$home/other.asc" download_latest "$DEST" "$(work)"
+}
+
+# The key file holds Anthropic's key plus an attacker's key, and the index is
+# signed by the attacker's key.
+extra_key() {
+    local home; home="$(new_key_home)"
+    { cat "$KEY_FILE"; gpg --homedir "$home" --armor --export; } > "$home/both.asc"
+    RESIGN_HOME="$home" KEY_FILE="$home/both.asc" download_latest "$DEST" "$(work)"
+}
+
+bad_deb() {
+    TAMPER=deb download_latest "$(work)" "$(work)"
 }
 
 expired_index() {
@@ -69,7 +96,9 @@ expect "good index and .deb are accepted"   0 "GPG-verified"       download_with
 expect "tampered Release is rejected"       1 "bad GPG signature"  download_with Release
 expect "tampered signature is rejected"     1 "bad GPG signature"  download_with Release.gpg
 expect "tampered Packages is rejected"      1 "does not match"     download_with Packages
-expect "a different key file is rejected"   1 "unexpected key"     wrong_key
+expect "a different key file is rejected"   1 "bad GPG signature"  wrong_key
+expect "an extra key in the key file fails" 1 "not signed by"      extra_key
+expect "a bad .deb download is deleted"     1 "SHA256 mismatch"    bad_deb
 expect "an expired index is rejected"       1 "expired"            expired_index
 
 if [ "$FAILS" -ne 0 ]; then echo "$FAILS failed."; exit 1; fi

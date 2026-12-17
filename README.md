@@ -78,13 +78,16 @@ Fedora Cinnamon, as well as the GTK, GNOME and KDE portals the `.deb` lists.
 1. The repo's `Release` file must have a good GPG signature from
    Anthropic's signing key, and it must not be past its `Valid-Until` date.
 2. The `Packages` list must match the SHA256 listed in `Release`.
-3. The `.deb` must match the SHA256 listed in `Packages`.
+3. The `.deb` must match the SHA256 listed in `Packages`. The hash is
+   checked on a private copy, and the build uses that copy, so a file
+   swapped in a shared folder like `/tmp` can't slip in after the check.
 
 If any step fails, the build stops. A `.deb` that fails its check is deleted.
 
 The public key is in [`keys/claude-desktop-archive.asc`](keys/claude-desktop-archive.asc).
 It was copied from the official `.deb`, which embeds it for its own apt
-setup. `build.sh` refuses to use it unless the fingerprint is:
+setup. `build.sh` accepts the signature only if the key that made it has
+this fingerprint, even if other keys are added to the file:
 
 ```
 31DD DE24 DDFA B679 F42D  7BD2 BAA9 29FF 1A7E CACE

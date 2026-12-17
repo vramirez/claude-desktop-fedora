@@ -46,14 +46,14 @@ fetch_deb() {
 # $1: index dir. Checks Release is signed by Anthropic's key (taken from the
 # official .deb) and has not expired.
 verify_release() {
-    local gnupg="$1/gnupg" fpr valid_until
+    local gnupg="$1/gnupg" status signers valid_until
     mkdir -m 700 "$gnupg"
-    fpr="$(gpg --homedir "$gnupg" --quiet --batch --show-keys --with-colons "$KEY_FILE" |
-        awk -F: '/^fpr:/ { print $10; exit }')"
-    [ "$fpr" = "$KEY_FPR" ] || die "unexpected key in $KEY_FILE: $fpr"
     gpg --homedir "$gnupg" --quiet --batch --dearmor < "$KEY_FILE" > "$1/key.gpg"
-    gpgv --homedir "$gnupg" --keyring "$1/key.gpg" \
-        "$1/Release.gpg" "$1/Release" 2>/dev/null || die "bad GPG signature on the apt repo index"
+    status="$(gpgv --homedir "$gnupg" --status-fd 1 --keyring "$1/key.gpg" \
+        "$1/Release.gpg" "$1/Release" 2>/dev/null)" || die "bad GPG signature on the apt repo index"
+    # Pin the signer, not the key file: gpgv trusts every key in that file.
+    signers="$(awk '$2 == "VALIDSIG" { print $NF }' <<<"$status" | sort -u)"
+    [ "$signers" = "$KEY_FPR" ] || die "apt repo index is not signed by $KEY_FPR"
     valid_until="$(sed -n 's/^Valid-Until: //p' "$1/Release")"
     [ -n "$valid_until" ] && [ "$(date -d "$valid_until" +%s)" -gt "$(date +%s)" ] ||
         die "apt repo index has expired (Valid-Until: $valid_until)"
@@ -84,11 +84,12 @@ latest_deb_entry() {
         sort -V -k1,1 | tail -n1
 }
 
-# $1: destination dir, $2: work dir. Downloads the latest .deb, skipping it
-# if a verified copy is already there, and prints its path.
+# $1: destination dir, $2: work dir. Downloads the latest .deb to $1, skipping
+# it if a verified copy is already there. Prints the path of a private copy in
+# $2, verified after copying, since $1 may be shared (like /tmp).
 download_latest() {
-    local packages version file sha256 out
-    packages="$(fetch_index "$2")"
+    local packages version file sha256 out copy="$2/claude-desktop.deb"
+    packages="$(fetch_index "$2")" || exit 1
     read -r version file sha256 < <(latest_deb_entry "$packages")
     [ -n "$sha256" ] || die "no claude-desktop package in the apt repo index"
     mkdir -p "$1"
@@ -96,9 +97,11 @@ download_latest() {
     echo "Latest version: $version (GPG-verified index)" >&2
     if ! echo "$sha256  $out" | sha256sum -c --status 2>/dev/null; then
         curl -fL --proto '=https' --tlsv1.2 -o "$out" "$APT_REPO/$file" >&2
-        echo "$sha256  $out" | sha256sum -c --status || { rm -f "$out"; die "SHA256 mismatch, deleted: $out"; }
     fi
-    echo "$out"
+    cp "$out" "$copy"
+    echo "$sha256  $copy" | sha256sum -c --status || { rm -f "$out"; die "SHA256 mismatch, deleted: $out"; }
+    echo "Saved: $out" >&2
+    echo "$copy"
 }
 
 # $1: .deb, $2: work dir. Fills $2/control and $2/stage.
@@ -152,7 +155,7 @@ main() {
     need_tools
     WORK="$(mktemp -d)"
     trap 'rm -rf "$WORK"' EXIT
-    if $download; then deb="$(download_latest "$dest" "$WORK")"; fi
+    if $download; then deb="$(download_latest "$dest" "$WORK")" || exit 1; fi
 
     deb="$(fetch_deb "$deb" "$WORK")"
     echo "Source: $deb"
